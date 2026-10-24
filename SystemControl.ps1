@@ -1,11 +1,11 @@
 $ErrorActionPreference = 'SilentlyContinue'
 
-$script:AppName = 'SYS CTRL v2.0'
-$script:AppVersion = [version]'2.0.2'
+$script:AppVersion = [version]'2.0.3'
+$script:AppName = ('SYS CTRL v{0}' -f $script:AppVersion)
 $script:Author = 'Made By SuCH CHAoS'
 $script:GitHubRepository = 'SuCH-CHAoS/SYS-CTRL'
 $script:UpdateStatus = $null
-$script:DataDirectory = Join-Path $env:LOCALAPPDATA 'SYS CTRL v2.0'
+$script:DataDirectory = Join-Path $env:LOCALAPPDATA 'SYS CTRL'
 $script:ActivityPath = Join-Path $script:DataDirectory 'activity.jsonl'
 $script:RegenPath = Join-Path $script:DataDirectory 'regen-watch.json'
 $script:LockLimit = 15
@@ -266,7 +266,7 @@ function Show-Header {
         Write-RetroFrameLine $logoArt[$row].PadRight($logoWidth) -Color $logoColors[$row] -Center
     }
     Write-RetroFrameLine '' -Color DarkCyan
-    Write-RetroFrameLine 'SYS CTRL v2.0  //  MADE BY SUCH CHAOS  //  TERMINAL CONTROL DECK' -Color Magenta -Center
+    Write-RetroFrameLine ('{0}  //  MADE BY SUCH CHAOS  //  TERMINAL CONTROL DECK' -f $script:AppName) -Color Magenta -Center
     if ($null -ne $script:UpdateStatus -and $script:UpdateStatus.State -ne 'NotConfigured') {
         Write-RetroFrameLine $script:UpdateStatus.Text -Color $script:UpdateStatus.Color -Center
     }
@@ -292,7 +292,7 @@ function Show-BootSequence {
     Write-Host ''
     Write-RetroBorder
     Write-RetroFrameLine '' -Color DarkCyan
-    Write-RetroFrameLine 'SYS CTRL v2.0  //  BOOT SEQUENCE' -Color Magenta -Center
+    Write-RetroFrameLine ('{0}  //  BOOT SEQUENCE' -f $script:AppName) -Color Magenta -Center
     Write-RetroFrameLine 'MADE BY SUCH CHAOS' -Color Yellow -Center
     Write-RetroFrameLine '' -Color DarkCyan
     Write-RetroBorder -Position Bottom
@@ -375,11 +375,11 @@ function Show-MainMenu {
     Write-RetroFrameLine '' -Color DarkCyan
     Write-RetroFrameLine '[ MAINTENANCE MODULES ]' -Color Magenta -Center
     Write-RetroFrameLine '' -Color DarkCyan
-    Write-RetroFrameLine '  1  CACHE SWEEP       Clear safe caches and temp files' -Color Gray
+    Write-RetroFrameLine '  1  TEMP SWEEP        Clear temporary files only' -Color Gray
     Write-RetroFrameLine '' -Color DarkCyan
     Write-RetroFrameLine '  2  SPACE HUNTER      Map your largest profile folders' -Color Gray
     Write-RetroFrameLine '' -Color DarkCyan
-    Write-RetroFrameLine '  3  REGEN WATCH       Check cache growth since a sweep' -Color Gray
+    Write-RetroFrameLine '  3  REGEN WATCH       Check temp-file growth since a sweep' -Color Gray
     Write-RetroFrameLine '' -Color DarkCyan
     Write-RetroFrameLine '  4  WINDOWS REPAIR    Run DISM RestoreHealth and SFC' -Color Gray
     Write-RetroFrameLine '' -Color DarkCyan
@@ -541,9 +541,22 @@ function New-CleanupTarget {
         [string[]]$CloseApps = @()
     )
 
+    $normalizedPaths = foreach ($path in $Paths) {
+        if ([string]::IsNullOrWhiteSpace($path)) { continue }
+        try {
+            if (Test-Path -LiteralPath $path -PathType Container) {
+                (Get-Item -LiteralPath $path -Force -ErrorAction Stop).FullName
+            } else {
+                $path
+            }
+        } catch {
+            $path
+        }
+    }
+
     [pscustomobject]@{
         Name = $Name
-        Paths = @($Paths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+        Paths = @($normalizedPaths | Select-Object -Unique)
         Mode = $Mode
         Filter = $Filter
         CloseApps = $CloseApps
@@ -554,53 +567,16 @@ function Get-SafeCleanupTargets {
     $localTemp = Join-Path $env:LOCALAPPDATA 'Temp'
     $werLocal = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER'
     $werMachine = Join-Path $env:ProgramData 'Microsoft\Windows\WER'
-    $explorerCache = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer'
-    $internetCache = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\INetCache'
     $legacyWindowsTmp = Join-Path $env:windir 'Tmp'
-    $windowsUpdateDownloads = Join-Path $env:windir 'SoftwareDistribution\Download'
-    $deliveryOptimizationCache = Join-Path $env:ProgramData 'Microsoft\Windows\DeliveryOptimization\Cache'
-    $chromeData = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'
-    $edgeData = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data'
-    $firefoxProfiles = Join-Path $env:LOCALAPPDATA 'Mozilla\Firefox\Profiles'
-    $discordData = Join-Path $env:APPDATA 'discord'
-
-    $chromeCaches = @()
-    if (Test-Path -LiteralPath $chromeData) {
-        $chromeCaches += Get-ChildItem -LiteralPath $chromeData -Directory -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' } |
-            ForEach-Object { @((Join-Path $_.FullName 'Cache'), (Join-Path $_.FullName 'Code Cache')) }
-    }
-
-    $edgeCaches = @()
-    if (Test-Path -LiteralPath $edgeData) {
-        $edgeCaches += Get-ChildItem -LiteralPath $edgeData -Directory -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' } |
-            ForEach-Object { @((Join-Path $_.FullName 'Cache'), (Join-Path $_.FullName 'Code Cache')) }
-    }
-
-    $firefoxCaches = @()
-    if (Test-Path -LiteralPath $firefoxProfiles) {
-        $firefoxCaches += Get-ChildItem -LiteralPath $firefoxProfiles -Directory -Force -ErrorAction SilentlyContinue |
-            ForEach-Object { @((Join-Path $_.FullName 'cache2'), (Join-Path $_.FullName 'startupCache')) }
-    }
 
     return @(
         (New-CleanupTarget -Name 'User temporary files' -Paths @($env:TEMP, $env:TMP, $localTemp)),
         (New-CleanupTarget -Name 'Windows temporary files' -Paths @(Join-Path $env:windir 'Temp')),
         (New-CleanupTarget -Name 'Windows legacy TMP files' -Paths @($legacyWindowsTmp)),
-        (New-CleanupTarget -Name 'Windows Update download cache' -Paths @($windowsUpdateDownloads)),
-        (New-CleanupTarget -Name 'Delivery Optimization cache' -Paths @($deliveryOptimizationCache)),
-        (New-CleanupTarget -Name 'Windows error-report cache' -Paths @(
-            (Join-Path $werLocal 'ReportArchive'), (Join-Path $werLocal 'ReportQueue'), (Join-Path $werLocal 'Temp'),
-            (Join-Path $werMachine 'ReportArchive'), (Join-Path $werMachine 'ReportQueue'), (Join-Path $werMachine 'Temp')
-        )),
-        (New-CleanupTarget -Name 'Windows internet cache' -Paths @($internetCache)),
-        (New-CleanupTarget -Name 'Explorer thumbnail cache' -Paths @($explorerCache) -Mode 'Pattern' -Filter 'thumbcache_*.db'),
-        (New-CleanupTarget -Name 'Explorer icon cache' -Paths @($explorerCache) -Mode 'Pattern' -Filter 'iconcache_*.db'),
-        (New-CleanupTarget -Name 'Chrome browser cache' -Paths $chromeCaches -CloseApps @('chrome')),
-        (New-CleanupTarget -Name 'Microsoft Edge browser cache' -Paths $edgeCaches -CloseApps @('msedge')),
-        (New-CleanupTarget -Name 'Firefox browser cache' -Paths $firefoxCaches -CloseApps @('firefox')),
-        (New-CleanupTarget -Name 'Discord application cache' -Paths @((Join-Path $discordData 'Cache'), (Join-Path $discordData 'Code Cache')) -CloseApps @('Discord'))
+        (New-CleanupTarget -Name 'Windows error-report temporary files' -Paths @(
+            (Join-Path $werLocal 'Temp'),
+            (Join-Path $werMachine 'Temp')
+        ))
     )
 }
 
@@ -751,8 +727,8 @@ function Show-CleanupReport {
         }
     }
     $lines.Add(('[ TOTAL  ] {0} files // {1}' -f $totalFiles, (Format-Bytes $totalBytes)))
-    Show-PageTransition -Text 'BUILDING CACHE MAP'
-    Show-ModulePanel -Title 'SAFE CACHE MAP' -Lines ($lines.ToArray())
+    Show-PageTransition -Text 'BUILDING TEMP MAP'
+    Show-ModulePanel -Title 'TEMPORARY FILE MAP' -Lines ($lines.ToArray())
     return [pscustomobject]@{ Count = $totalFiles; Bytes = $totalBytes }
 }
 
@@ -851,7 +827,7 @@ function Show-LockResolver {
         Show-PageTransition -Text 'CHECKING FILE LOCKS'
         Show-ModulePanel -Title 'LOCK RESOLVER' -Lines @(
             ('Open processes: {0}' -f ($names -join ', ')),
-            'Close the listed app normally, then run CACHE SWEEP again.'
+            'Close the listed app normally, then run TEMP SWEEP again.'
         )
     } else {
         Show-PageTransition -Text 'CHECKING FILE LOCKS'
@@ -876,12 +852,12 @@ function Save-RegenBaseline {
     } catch { }
 }
 
-function Invoke-CacheSweep {
-    Show-ModulePanel -Title 'CACHE SWEEP' -Lines @(
-        'Safe rebuildable data only.',
-        'GPU shader caches, cookies, history, and Downloads stay excluded.',
+function Invoke-TempSweep {
+    Show-ModulePanel -Title 'TEMP SWEEP' -Lines @(
+        'Temporary files only.',
+        'Browser and application caches are never included.',
         'Personal files are never included.',
-        'Scanning known Windows, browser, and application cache locations...'
+        'Scanning Windows and user temporary-file locations...'
     )
     $beforeDrive = Get-SystemDrive
     [long]$freeBefore = if ($beforeDrive) { $beforeDrive.Free } else { 0 }
@@ -890,10 +866,10 @@ function Invoke-CacheSweep {
 
     if ($summary.Count -eq 0) {
         Show-PageTransition -Text 'NO CLEANUP NEEDED'
-        Show-ModulePanel -Title 'CACHE SWEEP' -Lines @(
-            'Nothing safe to clear right now.'
+        Show-ModulePanel -Title 'TEMP SWEEP' -Lines @(
+            'No temporary files need clearing right now.'
         )
-        Write-Activity -Action 'Cache Sweep' -Result 'No files found'
+        Write-Activity -Action 'Temp Sweep' -Result 'No files found'
         return
     }
 
@@ -923,9 +899,9 @@ function Invoke-CacheSweep {
         ('Removed: {0} files  //  {1}' -f $removed, (Format-Bytes $bytesRemoved)),
         ('Skipped: {0} files' -f $skipped.Count),
         ('Drive change: {0}' -f (Format-Bytes $spaceChange)),
-        'REGEN WATCH baseline saved for future cache-growth checks.'
+        'REGEN WATCH baseline saved for future temp-growth checks.'
     )
-    Write-Activity -Action 'Cache Sweep' -Result 'Completed' -Details @{ RemovedFiles = $removed; RemovedBytes = $bytesRemoved; SkippedFiles = $skipped.Count; DriveChange = $spaceChange }
+    Write-Activity -Action 'Temp Sweep' -Result 'Completed' -Details @{ RemovedFiles = $removed; RemovedBytes = $bytesRemoved; SkippedFiles = $skipped.Count; DriveChange = $spaceChange }
     Show-LockResolver -Failures $skipped.ToArray()
 }
 
@@ -980,14 +956,14 @@ function Invoke-SpaceHunter {
 function Invoke-RegenWatch {
     if (-not (Test-Path -LiteralPath $script:RegenPath)) {
         Show-ModulePanel -Title 'REGEN WATCH' -Lines @(
-            'No baseline exists yet. Run CACHE SWEEP once to begin tracking cache growth.'
+            'No baseline exists yet. Run TEMP SWEEP once to begin tracking temp-file growth.'
         )
         return
     }
     try { $baseline = Get-Content -LiteralPath $script:RegenPath -Raw | ConvertFrom-Json } catch { $baseline = $null }
     if (-not $baseline) {
         Show-ModulePanel -Title 'REGEN WATCH' -Lines @(
-            'The saved baseline could not be read. Run CACHE SWEEP to create a new one.'
+            'The saved baseline could not be read. Run TEMP SWEEP to create a new one.'
         )
         return
     }
@@ -1009,7 +985,7 @@ function Invoke-RegenWatch {
         }
     }
     Show-PageTransition -Text 'BUILDING GROWTH REPORT'
-    Show-ModulePanel -Title 'REGEN WATCH // CACHE GROWTH' -Lines ($lines.ToArray())
+    Show-ModulePanel -Title 'REGEN WATCH // TEMP GROWTH' -Lines ($lines.ToArray())
     Write-Activity -Action 'Regen Watch' -Result 'Completed'
 }
 
@@ -1150,7 +1126,7 @@ function Invoke-FirmwareRestart {
         'Firmware restart requested. Windows will restart in five seconds.'
     )
     Write-Activity -Action 'Firmware Restart' -Result 'Requested'
-    & shutdown.exe /r /fw /t 5 /c 'SYS CTRL v2.0 requested firmware restart.'
+    & shutdown.exe /r /fw /t 5 /c ('{0} requested firmware restart.' -f $script:AppName)
 }
 
 Initialize-TerminalTheme
@@ -1163,7 +1139,7 @@ while ($running) {
     Show-MainMenu
     $choice = Read-MainMenuChoice
     switch ($choice) {
-        '1' { Show-PageTransition -Text 'OPENING CACHE SWEEP'; Invoke-CacheSweep; Pause-SysCtrl }
+        '1' { Show-PageTransition -Text 'OPENING TEMP SWEEP'; Invoke-TempSweep; Pause-SysCtrl }
         '2' { Show-PageTransition -Text 'OPENING SPACE HUNTER'; Invoke-SpaceHunter; Pause-SysCtrl }
         '3' { Show-PageTransition -Text 'OPENING REGEN WATCH'; Invoke-RegenWatch; Pause-SysCtrl }
         '4' { Show-PageTransition -Text 'OPENING REPAIR RUN'; Invoke-WindowsRepair; Pause-SysCtrl }

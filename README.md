@@ -2,7 +2,7 @@
 
 SYS CTRL is a Windows terminal control deck for routine system maintenance. It combines safe temporary-file cleanup, storage inspection, repair tools, application updates, and power controls in a single retro-styled console interface.
 
-Version: 2.0.2
+Version: 2.0.3
 
 ## Requirements
 
@@ -25,9 +25,9 @@ The batch file starts the PowerShell interface with UTF-8 support, allowing the 
 
 | Module | Purpose |
 | --- | --- |
-| Cache Sweep | Removes safe temporary files, Windows Update download data, Delivery Optimization data, and application caches while leaving locked files and active browser caches alone. |
+| Temp Sweep | Removes files from user, Windows, legacy Windows TMP, and Windows Error Reporting temporary folders. Browser, application, and Windows delivery caches are excluded. |
 | Space Hunter | Lists larger user-profile locations to help identify where storage is being used. |
-| Regen Watch | Records cleanup results and identifies cache growth since the previous sweep. |
+| Regen Watch | Records cleanup results and identifies temporary-file growth since the previous sweep. |
 | Windows Repair | Runs DISM RestoreHealth followed by SFC /scannow. |
 | App Update Run | Lists available WinGet upgrades and asks for `Y` or `N` before running the standard WinGet update command. |
 | After Action Report | Displays recent SYS CTRL activity. |
@@ -46,7 +46,7 @@ SYS CTRL checks the latest [SYS CTRL version tag](https://github.com/SuCH-CHAoS/
 
 ## Safety notes
 
-Cache Sweep targets temporary data and commonly regenerated caches. Files that Windows or another application has locked are skipped. Windows Repair and App Update Run use Microsoft servicing tools and WinGet, so their runtime depends on the condition of the local system and available network sources.
+Temp Sweep targets temporary-file folders only. It keeps browser caches, application caches, Windows Update downloads, Delivery Optimization data, cookies, history, Prefetch, printer spools, and personal files untouched. Files that Windows or another application has locked are skipped. Windows Repair and App Update Run use Microsoft servicing tools and WinGet, so their runtime depends on the condition of the local system and available network sources.
 
 ## Copyright
 

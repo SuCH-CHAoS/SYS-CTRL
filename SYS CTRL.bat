@@ -1,11 +1,11 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-title SYS CTRL v2.0 - Made By SuCH CHAoS
+title SYS CTRL v2.0.3 - Made By SuCH CHAoS
 
 fltmc >nul 2>&1
 if errorlevel 1 (
-    echo Requesting administrator access for SYS CTRL v2.0...
+    echo Requesting administrator access for SYS CTRL v2.0.3...
     powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
     exit /b
 )
