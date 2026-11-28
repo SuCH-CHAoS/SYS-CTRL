@@ -2,3 +2,6 @@
 *.code-workspace
 Desktop.ini
 Thumbs.db
+.sysctrl-backup/
+.sysctrl-update-*/
+.sysctrl-update.lock

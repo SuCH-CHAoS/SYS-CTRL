@@ -1,0 +1,76 @@
+name: Publish SYS CTRL release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the tagged version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Package and publish
+        shell: pwsh
+        env:
+          RELEASE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cnotmatch '^v(?<Version>\d+\.\d+\.\d+(?:\.\d+)?)$') { throw 'Use a version tag such as v2.1.0.' }
+          $version = $Matches.Version
+          $source = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'SystemControl.ps1'), [Text.Encoding]::UTF8)
+          $tokens = $null
+          $errors = $null
+          [void][Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw 'SystemControl.ps1 contains syntax errors.' }
+          if ($source -notmatch '(?m)^\$script:AppVersion\s*=\s*\[version\]''(?<Version>\d+\.\d+\.\d+(?:\.\d+)?)''\s*$' -or $Matches.Version -cne $version) {
+            throw 'The tag and tool version do not match.'
+          }
+          $readme = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'README.md'), [Text.Encoding]::UTF8)
+          if ($readme -notmatch ('(?m)^Version: ' + [regex]::Escape($version) + '\s*$')) { throw 'The README version does not match the tag.' }
+          $payload = Join-Path $env:RUNNER_TEMP ('sysctrl-' + [guid]::NewGuid().ToString('N'))
+          [void][IO.Directory]::CreateDirectory($payload)
+          foreach ($name in @('SYS CTRL.bat', 'SystemControl.ps1', 'README.md')) {
+            [IO.File]::Copy((Join-Path $env:GITHUB_WORKSPACE $name), (Join-Path $payload $name))
+          }
+          $assetName = 'SYS-CTRL-' + $tag + '.zip'
+          $archivePath = Join-Path $env:RUNNER_TEMP $assetName
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory($payload, $archivePath)
+          $digest = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
+          $headers = @{
+            Authorization = 'Bearer ' + $env:RELEASE_TOKEN
+            Accept = 'application/vnd.github+json'
+            'User-Agent' = 'SYS-CTRL-release'
+          }
+          $api = 'https://api.github.com/repos/' + $env:GITHUB_REPOSITORY
+          $body = @{
+            tag_name = $tag
+            target_commitish = $env:GITHUB_SHA
+            name = 'SYS CTRL ' + $tag
+            draft = $true
+            prerelease = $false
+            body = "Download and extract $assetName, then run SYS CTRL.bat. This package includes the terminal redesign, detailed Space Hunter, maintenance fixes, and automatic updates. Versions before v2.1.0 need this package installed once to enable automatic installation."
+          } | ConvertTo-Json
+          $release = Invoke-RestMethod -Method Post -Uri ($api + '/releases') -Headers $headers -ContentType 'application/json' -Body $body
+          $upload = 'https://uploads.github.com/repos/{0}/releases/{1}/assets?name={2}' -f $env:GITHUB_REPOSITORY, $release.id, [uri]::EscapeDataString($assetName)
+          $asset = Invoke-RestMethod -Method Post -Uri $upload -Headers $headers -ContentType 'application/zip' -InFile $archivePath
+          for ($attempt = 0; $attempt -lt 10 -and $asset.digest -notmatch '^sha256:[a-fA-F0-9]{64}$'; $attempt++) {
+            Start-Sleep -Seconds 2
+            $asset = Invoke-RestMethod -Uri ($api + '/releases/assets/' + $asset.id) -Headers $headers
+          }
+          if ($asset.state -ne 'uploaded' -or $asset.digest -ine ('sha256:' + $digest)) { throw 'GitHub could not verify the uploaded package.' }
+          $release = Invoke-RestMethod -Method Patch -Uri ($api + '/releases/' + $release.id) -Headers $headers -ContentType 'application/json' -Body '{"draft":false,"make_latest":"true"}'
+          Write-Output ('Published ' + $release.html_url)
